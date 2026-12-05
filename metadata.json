@@ -1,0 +1,6 @@
+{
+  "name": "LuaVeil",
+  "description": "Obfuscator skrip Lua dan Luau multi-lapis yang berjalan langsung di browser dengan enkripsi string, rename variabel lokal, obfuskasi angka, dan payload loader.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
