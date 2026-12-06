@@ -14,6 +14,7 @@ export interface ObfuscatorOptions {
   injectJunk: boolean;
   antiTamper: boolean;
   wrapLoader: boolean;
+  vmProtect: boolean;
   minify: boolean;
   watermark: string;
   seed: string;
@@ -70,6 +71,7 @@ export const PRESET_CONFIGS: Record<Exclude<PresetId, 'custom'>, Omit<Obfuscator
     injectJunk: false,
     antiTamper: false,
     wrapLoader: false,
+    vmProtect: false,
     minify: true,
   },
   standard: {
@@ -81,6 +83,7 @@ export const PRESET_CONFIGS: Record<Exclude<PresetId, 'custom'>, Omit<Obfuscator
     injectJunk: false,
     antiTamper: false,
     wrapLoader: false,
+    vmProtect: false,
     minify: true,
   },
   high: {
@@ -92,6 +95,7 @@ export const PRESET_CONFIGS: Record<Exclude<PresetId, 'custom'>, Omit<Obfuscator
     injectJunk: true,
     antiTamper: false,
     wrapLoader: false,
+    vmProtect: false,
     minify: true,
   },
   max: {
@@ -103,6 +107,7 @@ export const PRESET_CONFIGS: Record<Exclude<PresetId, 'custom'>, Omit<Obfuscator
     injectJunk: true,
     antiTamper: true,
     wrapLoader: true,
+    vmProtect: true,
     minify: true,
   },
 };
@@ -150,6 +155,7 @@ export function detectPreset(options: ObfuscatorOptions): PresetId {
       options.injectJunk === cfg.injectJunk &&
       options.antiTamper === cfg.antiTamper &&
       options.wrapLoader === cfg.wrapLoader &&
+      options.vmProtect === cfg.vmProtect &&
       options.minify === cfg.minify
     ) {
       return key;

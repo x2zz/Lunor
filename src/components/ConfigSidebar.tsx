@@ -30,6 +30,7 @@ interface PassToggleDef {
     | 'injectJunk'
     | 'antiTamper'
     | 'wrapLoader'
+    | 'vmProtect'
     | 'minify'
   >;
   label: string;
@@ -44,6 +45,7 @@ const PASS_TOGGLES: PassToggleDef[] = [
   { key: 'injectJunk', label: 'Sisipkan Junk Code', hint: 'Blok predikat mati yang aman' },
   { key: 'antiTamper', label: 'Anti-Tamper Guard', hint: 'Cek debug.gethook via pcall' },
   { key: 'wrapLoader', label: 'Payload Loader', hint: 'Bungkus chunk byte terenkripsi' },
+  { key: 'vmProtect', label: 'VM Dispatch (butuh Loader)', hint: 'Rekonstruksi via opcode acak + decoy' },
   { key: 'minify', label: 'Minify Whitespace', hint: 'Padatkan spasi & baris baru' },
 ];
 
@@ -67,9 +69,20 @@ export function ConfigSidebar({
   };
 
   const togglePass = (key: PassToggleDef['key']) => {
+    const nextValue = !options[key];
+    if (key === 'vmProtect' && nextValue) {
+      // VM dispatch only has an effect on top of the payload loader.
+      onChangeOptions({ ...options, vmProtect: true, wrapLoader: true });
+      return;
+    }
+    if (key === 'wrapLoader' && !nextValue) {
+      // Turning the loader off makes VM dispatch meaningless too.
+      onChangeOptions({ ...options, wrapLoader: false, vmProtect: false });
+      return;
+    }
     onChangeOptions({
       ...options,
-      [key]: !options[key],
+      [key]: nextValue,
     });
   };
 

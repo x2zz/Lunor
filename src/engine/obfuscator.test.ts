@@ -139,6 +139,44 @@ test('wrapLoader emits target-specific loader expression and handles Luau warnin
   assert.ok(luau.warnings.length > 0);
 });
 
+test('vmProtect produces an opcode-dispatch loader that still reassembles to valid Lua', () => {
+  const src = 'local x = 10\nfor i = 1, x do print(i * 2) end';
+
+  const withoutVm = obfuscateLua(src, {
+    ...createDefaultOptions('vm-off'),
+    ...PRESET_CONFIGS.max,
+    vmProtect: false,
+  });
+  const withVm = obfuscateLua(src, {
+    ...createDefaultOptions('vm-on'),
+    ...PRESET_CONFIGS.max,
+    vmProtect: true,
+  });
+
+  assert.equal(withoutVm.ok, true);
+  assert.equal(withVm.ok, true);
+  assert.notEqual(withoutVm.code, withVm.code);
+
+  // The VM build must introduce a program-counter dispatch loop...
+  assert.match(withVm.code, /while .+<=#.+ do/);
+  // ...and must NOT fall back to the plain reconstruction loop's shape.
+  assert.notEqual(withVm.stats?.activePasses.includes('Payload Loader (VM)'), false);
+  assert.equal(withoutVm.stats?.activePasses.includes('Payload Loader'), true);
+
+  const outTokens = tokenizeLua(withVm.code);
+  assert.equal(validateLuaStructure(outTokens), null);
+
+  // Turning wrapLoader off makes vmProtect inert (no dispatch loop emitted).
+  const vmWithoutLoader = obfuscateLua(src, {
+    ...createDefaultOptions('vm-inert'),
+    ...PRESET_CONFIGS.max,
+    wrapLoader: false,
+    vmProtect: true,
+  });
+  assert.equal(vmWithoutLoader.ok, true);
+  assert.equal(vmWithoutLoader.stats?.activePasses.includes('Payload Loader (VM)'), false);
+});
+
 test('all sample scripts produce structurally valid Lua across all 4 presets', () => {
   const presets: Array<Exclude<PresetId, 'custom'>> = ['light', 'standard', 'high', 'max'];
   for (const sample of LUA_SAMPLES) {

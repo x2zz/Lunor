@@ -786,6 +786,138 @@ function buildAntiTamperSnippet(idGen: IdentifierGenerator): string {
 }
 
 /**
+ * Picks `count` distinct small integers to use as randomized VM opcode IDs,
+ * so the numeric meaning of each opcode changes on every build/seed.
+ */
+function pickDistinctOpcodes(rng: Prng, count: number): number[] {
+  const used = new Set<number>();
+  const out: number[] = [];
+  while (out.length < count) {
+    const n = rng.int(10, 250);
+    if (used.has(n)) continue;
+    used.add(n);
+    out.push(n);
+  }
+  return out;
+}
+
+/**
+ * Wraps transformed Lua code inside an encrypted, chunk-shuffled payload loader,
+ * reconstructed by a tiny program-counter driven opcode VM instead of a plain
+ * loop: the real reassembly step and 1-2 inert decoy opcodes are interleaved
+ * into a flat instruction tape, and every opcode ID is re-randomized per build.
+ * This only protects the reconstruction/loader stage — it is not a full
+ * bytecode compiler for arbitrary Lua semantics.
+ */
+function wrapInVmDispatchLoader(
+  code: string,
+  target: TargetRuntime,
+  rng: Prng,
+  idGen: IdentifierGenerator
+): string {
+  const rawBytes = Array.from(textEncoder.encode(code));
+  const key0 = rng.int(29, 223);
+  const keyStep = rng.int(5, 37);
+  const shift = rng.int(13, 199);
+
+  const encrypted = rawBytes.map((b, idx) => {
+    const k = (key0 + (idx + 1) * keyStep) % 256;
+    return ((b + shift) % 256) ^ k;
+  });
+
+  const chunkCount = Math.min(5, Math.max(2, Math.ceil(encrypted.length / 120)));
+  const chunkSize = Math.ceil(encrypted.length / chunkCount);
+  const chunks: number[][] = [];
+  for (let i = 0; i < encrypted.length; i += chunkSize) {
+    chunks.push(encrypted.slice(i, i + chunkSize));
+  }
+
+  const indices = rng.shuffle(chunks.map((_, i) => i));
+  const shuffledLiterals = indices.map((origIdx) => `{${chunks[origIdx].join(',')}}`);
+  const orderMap: number[] = [];
+  for (let logical = 0; logical < chunks.length; logical++) {
+    orderMap.push(indices.indexOf(logical) + 1);
+  }
+
+  // Randomized opcode IDs: real "append chunk" op + 2 inert decoy ops.
+  const [OP_APPEND, OP_NOOP_A, OP_NOOP_B] = pickDistinctOpcodes(rng, 3);
+
+  // Build a flat instruction tape [op, arg, op, arg, ...]; one real APPEND
+  // instruction per chunk, with decoy NOOP instructions sprinkled between
+  // them so the tape doesn't trivially look like "N identical real ops".
+  const tape: number[] = [];
+  for (let i = 0; i < chunks.length; i++) {
+    if (rng.next() < 0.7) tape.push(OP_NOOP_A, rng.int(0, 255));
+    tape.push(OP_APPEND, i + 1);
+    if (rng.next() < 0.4) tape.push(OP_NOOP_B, rng.int(0, 255));
+  }
+
+  const xorFn = idGen.next();
+  const tblVar = idGen.next();
+  const ordVar = idGen.next();
+  const outVar = idGen.next();
+  const posVar = idGen.next();
+  const jVar = idGen.next();
+  const chVar = idGen.next();
+  const ldrVar = idGen.next();
+  const fnVar = idGen.next();
+  const errVar = idGen.next();
+  const scVar = idGen.next();
+  const tcVar = idGen.next();
+  const tapeVar = idGen.next();
+  const pcVar = idGen.next();
+  const opVar = idGen.next();
+  const argVar = idGen.next();
+  const scratchVar = idGen.next();
+
+  let loaderExpr = '(loadstring or load)';
+  if (target === 'luau' || target === 'lua51') {
+    loaderExpr = 'loadstring';
+  } else if (target === 'lua53') {
+    loaderExpr = 'load';
+  }
+
+  const xorCode = buildPureLuaXorFn(
+    xorFn,
+    idGen.next(),
+    idGen.next(),
+    idGen.next(),
+    idGen.next(),
+    idGen.next(),
+    idGen.next()
+  );
+
+  return (
+    `return (function(...) ` +
+    `local ${scVar},${tcVar}=string.char,table.concat ` +
+    `${xorCode} ` +
+    `local ${tblVar}={${shuffledLiterals.join(',')}} ` +
+    `local ${ordVar}={${orderMap.join(',')}} ` +
+    `local ${tapeVar}={${tape.join(',')}} ` +
+    `local ${outVar},${posVar},${scratchVar}=({}),0,0 ` +
+    `local ${pcVar}=1 ` +
+    `while ${pcVar}<=#${tapeVar} do ` +
+    `local ${opVar},${argVar}=${tapeVar}[${pcVar}],${tapeVar}[${pcVar}+1] ` +
+    `if ${opVar}==${OP_APPEND} then ` +
+    `local ${chVar}=${tblVar}[${ordVar}[${argVar}]] ` +
+    `for ${jVar}=1,#${chVar} do ` +
+    `${posVar}=${posVar}+1 ` +
+    `${outVar}[${posVar}]=${scVar}((${xorFn}(${chVar}[${jVar}],(${key0}+${posVar}*${keyStep})%256)-${shift}+256)%256) ` +
+    `end ` +
+    `elseif ${opVar}==${OP_NOOP_A} then ${scratchVar}=(${scratchVar}+${argVar})%256 ` +
+    `elseif ${opVar}==${OP_NOOP_B} then ${scratchVar}=(${scratchVar}+${argVar}*2)%256 ` +
+    `end ` +
+    `${pcVar}=${pcVar}+2 ` +
+    `end ` +
+    `local ${ldrVar}=${loaderExpr} ` +
+    `local ${fnVar},${errVar}=${ldrVar}(${tcVar}(${outVar})) ` +
+    `if not ${fnVar} then error(${errVar}) end ` +
+    `return ${fnVar}(...) ` +
+    `end)(...)`
+  );
+}
+
+/**
  * Wraps transformed Lua code inside an encrypted, chunk-shuffled payload loader.
  */
 function wrapInEncryptedLoader(
@@ -1005,10 +1137,15 @@ export function obfuscateLua(source: string, options: ObfuscatorOptions): Obfusc
     ? `${preambleParts.join(effectiveMinify ? ' ' : '\n')}${effectiveMinify ? ' ' : '\n\n'}${body}`
     : body;
 
-  // 6. Optional encrypted payload loader
+  // 6. Optional encrypted payload loader (plain loop, or opcode-dispatch VM loader)
   if (options.wrapLoader) {
-    output = wrapInEncryptedLoader(output, options.target, rng, idGen);
-    activePasses.push('Payload Loader');
+    if (options.vmProtect) {
+      output = wrapInVmDispatchLoader(output, options.target, rng, idGen);
+      activePasses.push('Payload Loader (VM)');
+    } else {
+      output = wrapInEncryptedLoader(output, options.target, rng, idGen);
+      activePasses.push('Payload Loader');
+    }
   }
 
   // 7. Watermark banner

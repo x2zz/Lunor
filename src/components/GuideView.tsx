@@ -40,6 +40,11 @@ const PASS_DOCS = [
   },
   {
     num: '08.',
+    title: 'VM Dispatch (atas Payload Loader)',
+    desc: 'Mengganti loop rekonstruksi byte biasa dengan interpreter program-counter kecil: instruksi nyata (gabungkan chunk) diselingi instruksi umpan (noop) di satu pita datar, dan ID opcode-nya diacak ulang setiap build/seed. Hanya memproteksi tahap loader, bukan virtualisasi penuh semantik Lua.',
+  },
+  {
+    num: '09.',
     title: 'Minify Whitespace',
     desc: 'Memadatkan spasi dan baris baru dengan tetap menjaga pemisah token wajib (seperti antara dua kata kunci, atau mencegah tanda minus ganda menjadi komentar --).',
   },
